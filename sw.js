@@ -1,6 +1,6 @@
 /* Project Space app worker. Made by tools/add-sw.js on every publish: do not edit the copy on the site.
    It keeps ONLY the app itself (page frame, scripts, styles, fonts, icons). Never kept: sign-in, tokens, project details, messages, bills, or anything from another address. */
-const VER = "debe534e9e", CORE = ["/_next/static/chunks/1lad86kc3v2ar.css","/_next/static/chunks/375ew831cmsq8.css","/_next/static/chunks/01u09fehm6g72.css","/_next/static/chunks/3b2e2hlmp0878.js","/_next/static/chunks/12888yjdwpzuo.js","/_next/static/chunks/15mke504d9k4d.js","/_next/static/chunks/3xqkqqn90049a.js","/_next/static/chunks/turbopack-2lihmh2pdnr2x.js","/_next/static/chunks/12zzghlqdi8c5.js","/_next/static/chunks/1k04ng_cilwzz.js","/_next/static/chunks/0__mr4o1u_v3f.js","/_next/static/chunks/0e6l123at6-f-.js","/_next/static/chunks/32xsofyerymv7.js","/_next/static/chunks/01m2nf5e9zpim.js","/_next/static/chunks/0cz1d0mv5g_q7.js","/offline.html","/manifest.webmanifest","/fonts/w/inter.woff2","/fonts/w/sora.woff2","/app/logo-128.png","/logo.png","/apple-touch-icon.png"], REST = ["/fonts/w/inter-inr.woff2","/fonts/w/instrument-sans.woff2","/fonts/w/ibm-plex-mono-400.woff2","/ai-flame.png","/logo-3d.png","/favicon.png","/app/icon-192.png","/app/badge-96.png"];
+const VER = "9653974d22", CORE = ["/_next/static/chunks/1lad86kc3v2ar.css","/_next/static/chunks/2c_oka9npb3g1.css","/_next/static/chunks/01u09fehm6g72.css","/_next/static/chunks/3b2e2hlmp0878.js","/_next/static/chunks/12888yjdwpzuo.js","/_next/static/chunks/15mke504d9k4d.js","/_next/static/chunks/3xqkqqn90049a.js","/_next/static/chunks/turbopack-2lihmh2pdnr2x.js","/_next/static/chunks/12zzghlqdi8c5.js","/_next/static/chunks/3pk1saz5v2hsd.js","/_next/static/chunks/0djjjuh85g9s7.js","/_next/static/chunks/0e6l123at6-f-.js","/_next/static/chunks/32xsofyerymv7.js","/_next/static/chunks/30qgvy7pqwvhl.js","/_next/static/chunks/0cz1d0mv5g_q7.js","/offline.html","/manifest.webmanifest","/fonts/w/inter.woff2","/fonts/w/sora.woff2","/app/logo-128.png","/logo.png","/apple-touch-icon.png"], REST = ["/fonts/w/inter-inr.woff2","/fonts/w/instrument-sans.woff2","/fonts/w/ibm-plex-mono-400.woff2","/ai-flame.png","/logo-3d.png","/favicon.png","/app/icon-192.png","/app/badge-96.png"];
 const NAME = "ps-" + VER, HERE = self.location.origin;
 const STATIC = /^\/(_next\/static|fonts|app)\/|^\/(logo|logo-3d|ai-flame|favicon|apple-touch-icon)\.png$/;
 
@@ -42,18 +42,36 @@ self.addEventListener("fetch", e => {
   })());
 });
 
-/* ---------- notifications ---------- */
+const HOME = "/", APP = "Project Space", API = "https://portal-api.harittgroup.workers.dev", ALL = p => "/?p=" + encodeURIComponent(p) + "&go=news";
+/* ---------- notifications (tools/sw-news.js, the same in both apps) ---------- */
 const clean = (v, n) => String(v == null ? "" : v).slice(0, n);
-const target = url => { try { const u = new URL(url || "/", HERE); return u.origin === HERE ? u : new URL("/", HERE); } catch { return new URL("/", HERE); } };
+const target = url => { try { const u = new URL(url || HOME, HERE); return u.origin === HERE ? u : new URL(HOME, HERE); } catch { return new URL(HOME, HERE); } };
+const badge = n => { try { const x = self.navigator, p = n > 0 ? x.setAppBadge && x.setAppBadge(n) : x.clearAppBadge && x.clearAppBadge(); if (p && p.catch) p.catch(() => null); } catch { /* this phone has no numbers on icons */ } };
+const eid = d => (d && d.k ? Number(String(d.k).split(".")[0]) || 0 : 0);
+/* tells the server "it was shown" or "it was opened". The key is signed for this one person and notification; nothing else is sent */
+async function told(keys, e) { let n = -1; for (const k of [...new Set(keys)].filter(Boolean).slice(-6)) { try { const r = await (await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ action: "news_rec", k, e }) })).json(); if (r && r.ok && typeof r.n === "number") n = r.n; } catch { /* no internet: the list in the app is still right */ } } if (n >= 0) badge(n); }
+
 self.addEventListener("push", e => e.waitUntil((async () => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { /* shown with the plain words below */ }
-  const ios = /iPhone|iPad|iPod/.test(self.navigator.userAgent), open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter(c => c.visibilityState === "visible" && c.focused);
-  open.forEach(c => c.postMessage({ type: "news" }));
-  if (open.length && !ios) return; // the app on screen already shows it. iPhone requires one every time
-  await self.registration.showNotification(clean(d.title, 90) || "Project Space", { body: clean(d.body, 180) || "There is something new in your project.", icon: "/app/icon-192.png", badge: "/app/badge-96.png", tag: clean(d.tag, 80) || undefined, renotify: !!d.tag, data: { url: target(d.url).href } });
+  const x = d.data || {}, ios = /iPhone|iPad|iPod/.test(self.navigator.userAgent), open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter(c => c.visibilityState === "visible" && c.focused);
+  if (typeof d.badge === "number" && d.data) badge(d.badge);
+  const show = !(open.length && !ios && d.tag !== "test"); // the app on screen already shows it. iPhone needs one every time
+  open.forEach(c => c.postMessage({ type: "news", shown: show }));
+  if (!show) { await told([x.k], "show"); return; }
+  let title = clean(d.title, 90) || APP, body = clean(d.body, 180) || "There is something new for you.", tag = clean(d.tag, 80) || undefined, url = target(d.url).href, ks = [clean(x.k, 200)], acts = (Array.isArray(d.acts) ? d.acts : []).slice(0, 2).map(a => ({ action: clean(a.action, 20), title: clean(a.title, 24) })), image = /^https:/.test(d.image || "") ? d.image : undefined, h = clean(x.h, 160), list = [title];
+  if (x.g) try { // a full screen of one project becomes a single line
+    const near = (await self.registration.getNotifications()).filter(n => n.data && n.data.g === x.g && n.tag !== tag);
+    if (near.length >= 3) { near.sort((a, b) => a.timestamp - b.timestamp).forEach(n => n.close()); const all = near.flatMap(n => (n.data.list || [n.title])); list = [...all, title].slice(-8); ks = [...near.flatMap(n => n.data.ks || []), ...ks].slice(-12); const n = all.length + 1; body = (x.p ? clean(x.p, 60) + ": " : "") + list.slice().reverse().slice(0, 4).join(", "); title = n + " new updates"; tag = "all:" + x.g; url = target(ALL(x.g)).href; acts = [{ action: "open", title: "View" }]; image = undefined; h = ""; }
+  } catch { /* shown on its own */ }
+  await self.registration.showNotification(title, { body, icon: "/app/icon-192.png", badge: "/app/badge-96.png", tag, renotify: !!tag, image, actions: acts, data: { url, ks, h, g: x.g || "", id: ks.length === 1 ? eid(x) : 0, list } });
+  await told([x.k], "show");
 })()));
-self.addEventListener("notificationclick", e => { e.notification.close(); e.waitUntil((async () => {
-  const u = target(e.notification.data && e.notification.data.url), all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const c = all.find(x => new URL(x.url).pathname === "/"); if (c) { try { const f = await c.focus(); (f || c).postMessage({ type: "open", p: u.searchParams.get("p") || "", go: u.searchParams.get("go") || "" }); return; } catch { /* open a new one */ } }
-  await self.clients.openWindow(u.href);
+
+self.addEventListener("notificationclick", e => { e.notification.close(); const d = e.notification.data || {}; e.waitUntil((async () => {
+  const u = target(d.url), all = await self.clients.matchAll({ type: "window", includeUncontrolled: true }), c = all.find(x => x.focused && new URL(x.url).pathname === HOME) || all.find(x => new URL(x.url).pathname === HOME);
+  const went = (async () => { if (c) { try { const f = await c.focus(); (f || c).postMessage({ type: "open", url: u.href, p: u.searchParams.get("p") || "", go: u.searchParams.get("go") || "", n: d.id || 0, h: d.h || "" }); return; } catch { /* open a new one */ } } await self.clients.openWindow(u.href); })();
+  await Promise.all([went, told(d.ks || [], "open")]);
 })()); });
+
+/* read in the app, here or on another device: gone from the phone's list as well */
+self.addEventListener("message", e => { const m = e.data; if (!m || m.type !== "read" || !Array.isArray(m.open)) return; e.waitUntil((async () => { const un = new Set(m.open); for (const n of await self.registration.getNotifications()) { const ids = ((n.data && n.data.ks) || []).map(k => eid({ k })).filter(Boolean); if (ids.length && !ids.some(i => un.has(i))) n.close(); } if (!un.size) badge(0); })()); });
